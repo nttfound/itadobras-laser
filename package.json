@@ -50,6 +50,7 @@
     ],
     "win": {
       "icon": "build/icon.ico",
+      "artifactName": "ITADOBRAS-LASER-Setup-${version}.${ext}",
       "target": [
         {
           "target": "nsis",
