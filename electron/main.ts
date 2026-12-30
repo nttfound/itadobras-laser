@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, net, protocol, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, safeStorage, shell } from 'electron'
 import { CLOUD_KINDS, CloudError, CloudImageClient, CloudRegistry, MAX_UPLOAD_BYTES, OWNER_RE, isPublicId, loadCloudConfig, type CloudKind } from './cloudImages'
 import path from 'node:path'
 import fs from 'node:fs'
@@ -6,8 +6,13 @@ import { pathToFileURL } from 'node:url'
 import { ALLOWED_EXTENSIONS, AttachmentStore, ensureExtension } from './attachmentStore'
 import { autoUpdater } from 'electron-updater'
 import { configureAutoUpdates, configureWindowsLogin } from './startup'
+import { setTaskbarNotificationOverlay } from './notifications'
 
 const devUrl = process.env.VITE_DEV_SERVER_URL
+const APP_USER_MODEL_ID = 'com.vcm.visualconnectionmanager'
+
+// Mesmo AUMID do appId do electron-builder: mantém o agrupamento existente na barra de tarefas.
+app.setAppUserModelId(APP_USER_MODEL_ID)
 
 // A pasta de dados mantém o nome antigo: trocá-la faria o app abrir sem os cadastros, imagens e anexos já salvos.
 const userDataDir = path.join(app.getPath('appData'), 'Visual Connection Manager')
@@ -144,7 +149,16 @@ ipcMain.handle('cloud:migrate', async (e, legacyId: unknown, ownerRaw: unknown) 
 })
 ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform }))
 
+ipcMain.on('notifications:set-count', (e, count: unknown) => {
+  if (process.platform !== 'win32' || typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) return
+  const win = BrowserWindow.fromWebContents(e.sender)
+  if (win) setTaskbarNotificationOverlay(win, nativeImage, count)
+})
+
 function createWindow(): void {
+  const iconPath = app.isPackaged
+    ? path.join(process.resourcesPath, 'icon.ico')
+    : path.join(app.getAppPath(), 'build', 'icon.ico')
   const win = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -153,6 +167,7 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#0c0e13',
     title: 'ITADOBRAS LASER',
+    icon: process.platform === 'win32' ? iconPath : undefined,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

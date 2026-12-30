@@ -1,26 +1,32 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AttachmentInfo } from '../types'
 import { ATTACHMENT_FORMATS_TEXT } from '../utils/attachments'
 import { supabase } from '../services/supabase'
 
 const allowed = new Set(['.dxf', '.dwg', '.pdf', '.zip'])
-const toInfo = (a: any): AttachmentInfo => ({ id: a.id, name: a.name, ext: a.ext, size: Number(a.size), createdAt: new Date(a.uploaded_at).getTime(), expiresAt: new Date(a.expires_at).getTime(), storedName: a.storage_path })
-export function useAttachments() {
+const toInfo = (a: any): AttachmentInfo => ({ id: a.id, name: a.name, ext: a.ext, size: Number(a.size), createdAt: new Date(a.uploaded_at).getTime(), expiresAt: new Date(a.expires_at).getTime(), storedName: a.storage_path, uploadedBy: a.uploaded_by ?? null })
+export function useAttachments(userId: string, onRead: () => void) {
   const [items, setItems] = useState<AttachmentInfo[]>([])
+  const refreshSequence = useRef(0)
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const refresh = useCallback(async () => {
     if (!supabase) return
-    const { data, error } = await supabase.from('attachments').select('id,name,ext,size,storage_path,uploaded_at,expires_at').order('uploaded_at', { ascending: false })
+    const sequence = ++refreshSequence.current
+    const { data, error } = await supabase.from('attachments').select('id,name,ext,size,storage_path,uploaded_at,expires_at,uploaded_by').order('uploaded_at', { ascending: false })
+    if (sequence !== refreshSequence.current) return
     if (error) { setMessage(`Não foi possível carregar anexos: ${error.message}`); return }
-    setItems((data ?? []).map(toInfo)); setNow(Date.now())
-  }, [])
+    const next = (data ?? []).map(toInfo)
+    setItems(next); setNow(Date.now())
+  }, [userId])
   useEffect(() => {
     if (!supabase) return
     const db = supabase
     void refresh()
-    const channel = db.channel('attachments-list').on('postgres_changes', { event: '*', schema: 'public', table: 'attachments' }, () => { void refresh() }).subscribe()
+    const channel = db.channel('attachments-list').on('postgres_changes', { event: '*', schema: 'public', table: 'attachments' }, () => { void refresh() }).subscribe((status) => {
+      if (status === 'SUBSCRIBED') void refresh() // recarrega o snapshot depois de reconectar
+    })
     const tick = window.setInterval(() => setNow(Date.now()), 5000)
     return () => { window.clearInterval(tick); void db.removeChannel(channel) }
   }, [refresh])
@@ -60,7 +66,12 @@ export function useAttachments() {
     const { data, error } = await db.storage.from('attachments').createSignedUrl(item.storedName, 60)
     if (error || !data) { setMessage(`Não foi possível baixar o arquivo: ${error?.message ?? 'indisponível.'}`); return }
     const a = document.createElement('a'); a.href = data.signedUrl; a.download = item.name; a.rel = 'noreferrer'; a.click()
-  }, [items, refresh])
+    if (item.uploadedBy !== userId) {
+      const { error: readError } = await db.rpc('mark_attachment_viewed', { p_attachment_id: id })
+      if (readError) setMessage(`O download foi iniciado, mas a visualização não sincronizou: ${readError.message}`)
+      else onRead()
+    }
+  }, [items, onRead, refresh, userId])
   const remove = useCallback(async (id: string) => {
     if (!supabase) return
     const db = supabase

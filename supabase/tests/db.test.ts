@@ -51,7 +51,7 @@ describe.skipIf(!URL)('banco de dados (migrations, RLS, gatilhos)', () => {
 
   beforeEach(async () => {
     await run(`set session_replication_role = replica;
-      delete from audit_log; delete from messages; delete from attachments; delete from item_tags; delete from items; delete from item_images;
+      delete from audit_log; delete from message_reads; delete from attachment_reads; delete from messages; delete from attachments; delete from item_tags; delete from items; delete from item_images;
       delete from clients; delete from city_weekdays; delete from cities; delete from tags; delete from user_permissions; delete from profiles; delete from auth.users;
       delete from storage.objects; set session_replication_role = origin;`)
     for (const [id, user, name, role, status] of [[ADMIN, 'admin', 'Administrador', 'admin', 'active'], [MARIA, 'maria', 'Maria', 'user', 'active'], [JOAO, 'joao', 'João', 'user', 'active'],
@@ -347,14 +347,29 @@ describe.skipIf(!URL)('banco de dados (migrations, RLS, gatilhos)', () => {
   describe('anexos globais', () => {
     it('prazo de 1 hora definido pelo servidor; formatos; expirados somem para todos', async () => {
       const r = ok(await q(MARIA, `insert into attachments (name, ext, size, storage_path, uploaded_by, uploaded_at, expires_at)
-        values ('planta.dwg','.dwg',10,$1, $2, now() - interval '5 hours', now() + interval '99 hours') returning uploaded_at, expires_at, uploaded_by`, [`${MARIA}/a.dwg`, MARIA]))[0]
+        values ('planta.dwg','.dwg',10,$1, $2, now() - interval '5 hours', now() + interval '99 hours') returning id, uploaded_at, expires_at, uploaded_by, storage_path`, [`${MARIA}/a.dwg`, MARIA]))[0]
       expect(new Date(r.expires_at).getTime() - new Date(r.uploaded_at).getTime()).toBe(3_600_000) // não dá para escolher outro prazo nem datas passadas
       expect(Math.abs(Date.now() - new Date(r.uploaded_at).getTime())).toBeLessThan(15_000)
+      expect(r.uploaded_by).toBe(MARIA)
+      denied(await q(MARIA, `update attachments set name='alterado.pdf' where id=$1`, [r.id]))
+      await priv(`update attachments set name='administrativo.pdf', uploaded_by=$2, uploaded_at='2000-01-01', expires_at='2000-01-02', storage_path='outra/pasta.pdf' where id=$1`, [r.id, JOAO])
+      const unchanged = (await priv(`select name, uploaded_by, uploaded_at, expires_at, storage_path from attachments where id=$1`, [r.id])).rows[0]
+      expect(unchanged).toMatchObject({ name: 'administrativo.pdf', uploaded_by: MARIA, storage_path: r.storage_path })
+      expect(new Date(unchanged.uploaded_at).getTime()).toBe(new Date(r.uploaded_at).getTime())
+      expect(new Date(unchanged.expires_at).getTime()).toBe(new Date(r.expires_at).getTime())
+      const serviceInserted = ok(await q('service', `insert into attachments (name, ext, size, storage_path, uploaded_by, uploaded_at)
+        values ('servico.pdf','.pdf',10,'servico/servico.pdf',$1,'2000-01-01') returning uploaded_at, expires_at, uploaded_by`, [MARIA]))[0]
+      expect(Math.abs(Date.now() - new Date(serviceInserted.uploaded_at).getTime())).toBeLessThan(15_000)
+      expect(new Date(serviceInserted.expires_at).getTime() - new Date(serviceInserted.uploaded_at).getTime()).toBe(3_600_000)
+      expect(serviceInserted.uploaded_by).toBe(MARIA)
+      await priv(`delete from attachments where name in ('administrativo.pdf','servico.pdf')`)
       expect((await q(MARIA, `insert into attachments (name, ext, size, storage_path, uploaded_by) values ('v.exe','.exe',1,$1,$2)`, [`${MARIA}/v.exe`, MARIA])).error?.code).toBe('23514')
       const forged = ok(await q(MARIA, `insert into attachments (name, ext, size, storage_path, uploaded_by) values ('x.pdf','.pdf',1,$1,$2) returning uploaded_by`, [`${MARIA}/x.pdf`, JOAO]))[0]
       expect(forged.uploaded_by).toBe(MARIA) // não dá para enviar "como" outra pessoa: o servidor define
       ok(await q(MARIA, `delete from attachments where name='x.pdf'`))
-      await priv(`insert into attachments (name, ext, size, storage_path, uploaded_at, uploaded_by) values ('velho.zip','.zip',5,'u/velho.zip', now() - interval '2 hours', $1)`, [MARIA])
+      await priv(`set session_replication_role = replica;
+        insert into attachments (name, ext, size, storage_path, uploaded_at, uploaded_by) values ('velho.zip','.zip',5,'u/velho.zip', now() - interval '2 hours', '${MARIA}');
+        set session_replication_role = origin;`)
       expect(ok(await q(JOAO, `select name from attachments order by name`)).map((x) => x.name)).toEqual(['planta.dwg']) // todos veem o mesmo; vencido não aparece
       ok(await q(JOAO, `delete from attachments where name='planta.dwg'`)) // remoção manual
       expect((await priv(`select count(*)::int c from attachments`)).rows[0].c).toBe(1) // só o vencido restou (será limpo pela manutenção)
@@ -393,11 +408,151 @@ describe.skipIf(!URL)('banco de dados (migrations, RLS, gatilhos)', () => {
       expect((await priv(`select public.sp_day_start('2026-12-20 03:00:00+00')`)).rows[0].sp_day_start.toISOString()).toBe('2026-12-20T03:00:00.000Z')
     })
     it('mensagens de dias anteriores já ficam invisíveis (RLS) mesmo antes de o job apagar; só o serviço executa a limpeza', async () => {
-      await priv(`insert into messages (user_id, user_name, content, created_at) values ($1,'Maria','ontem', now() - interval '1 day 1 hour')`, [MARIA])
+      await priv(`set session_replication_role = replica;
+        insert into messages (user_id, user_name, content, created_at) values ('${MARIA}','Maria','ontem', now() - interval '1 day 1 hour');
+        set session_replication_role = origin;`)
       await q(MARIA, `insert into messages (user_id, user_name, content) values ($1,'x','hoje')`, [MARIA])
       expect(ok(await q(JOAO, 'select content from messages')).map((r) => r.content)).toEqual(['hoje'])
       denied(await q(MARIA, `select public.purge_chat()`))
       expect(ok(await q('service', `select public.purge_chat() as n`))[0].n).toBe(1)
+    })
+    it('created_at não muda em UPDATE e INSERT privilegiado recebe horário do banco', async () => {
+      const message = ok(await q(MARIA, `insert into messages (user_id,user_name,content) values ($1,'x','timestamp protegido') returning id,created_at`, [MARIA]))[0]
+      await priv(`update messages set content='editada pelo serviço' where id=$1`, [message.id])
+      const after = (await priv(`select created_at from messages where id=$1`, [message.id])).rows[0].created_at
+      expect(new Date(after).getTime()).toBe(new Date(message.created_at).getTime())
+
+      const privilegedInsert = ok(await q('service', `insert into messages (user_id,user_name,content,created_at) values ($1,'serviço','nova via serviço','2000-01-01') returning created_at`, [MARIA]))[0]
+      expect(Math.abs(Date.now() - new Date(privilegedInsert.created_at).getTime())).toBeLessThan(15_000)
+    })
+  })
+
+  describe('notificações sincronizadas por usuário', () => {
+    const counts = async (who: string) => ok(await q(who, 'select unread_notification_counts() as counts'))[0].counts as { messages: number; attachments: number }
+    const cutoff = async () => (await priv('select notification_started_at from notification_config where singleton')).rows[0].notification_started_at as Date
+    const sendMessage = async (sender: string, text: string) => ok(await q(sender,
+      `insert into messages (user_id, user_name, content) values ($1, 'Nome ignorado', $2) returning id`, [ADMIN, text]))[0].id as string
+    const addAttachment = async (sender: string, name: string) => {
+      const path = `${sender}/${name}`
+      ok(await q(sender, `insert into storage.objects (bucket_id,name,owner) values ('attachments',$1,$2)`, [path, sender]))
+      return ok(await q(sender,
+        `insert into attachments (name, ext, size, storage_path, uploaded_by) values ($1, '.pdf', 10, $2, $3) returning id`,
+        [name, path, ADMIN]))[0].id as string
+    }
+
+    it('registra messages_meta somente em INSERT e attachments_meta em INSERT/UPDATE', async () => {
+      const triggers = (await priv(`select c.relname as table_name, t.tgtype::int as trigger_type
+        from pg_trigger t join pg_class c on c.oid=t.tgrelid
+        where t.tgname='a_meta' and c.oid in ('public.messages'::regclass,'public.attachments'::regclass) and not t.tgisinternal`)).rows
+      expect(triggers.find((row) => row.table_name === 'messages')?.trigger_type).toBe(7) // row + before + insert
+      expect(triggers.find((row) => row.table_name === 'attachments')?.trigger_type).toBe(23) // row + before + insert + update
+    })
+
+    it('ignora o histórico anterior ao marco e conta somente mensagens/anexos posteriores', async () => {
+      const beforeCutoff = new Date((await cutoff()).getTime() - 1000)
+      await priv(`set session_replication_role = replica;
+        insert into messages (user_id, user_name, content, created_at) values ('${TAGGER}','Tagger','Histórico anterior','${beforeCutoff.toISOString()}');
+        insert into attachments (name, ext, size, storage_path, uploaded_by, uploaded_at) values ('antigo.pdf','.pdf',10,'${TAGGER}/antigo.pdf','${TAGGER}','${beforeCutoff.toISOString()}');
+        set session_replication_role = origin;`)
+      expect(await counts(MARIA)).toEqual({ messages: 0, attachments: 0 })
+
+      await sendMessage(TAGGER, 'Nova após o marco')
+      await addAttachment(TAGGER, 'novo.pdf')
+      expect(await counts(MARIA)).toEqual({ messages: 1, attachments: 1 })
+      expect(await counts(JOAO)).toEqual({ messages: 1, attachments: 1 })
+
+      // Chamadas independentes simulam reconexão/reinício: estado vem do banco e permanece lido.
+      const currentMessage = ok(await q(TAGGER, `select id from messages where content='Nova após o marco' order by created_at desc limit 1`))[0].id as string
+      const currentAttachment = ok(await q(TAGGER, `select id from attachments where name='novo.pdf' order by uploaded_at desc limit 1`))[0].id as string
+      ok(await q(MARIA, 'select mark_messages_read(array[$1::uuid])', [currentMessage]))
+      ok(await q(MARIA, 'select mark_attachment_viewed($1::uuid)', [currentAttachment]))
+      expect(await counts(MARIA)).toEqual({ messages: 0, attachments: 0 })
+      expect(await counts(MARIA)).toEqual({ messages: 0, attachments: 0 })
+      expect(await counts(JOAO)).toEqual({ messages: 1, attachments: 1 })
+    })
+
+    it('marca mensagem e anexo só para o usuário que leu; o outro mantém ambos não lidos', async () => {
+      const messageId = await sendMessage(TAGGER, 'Aviso')
+      const attachmentId = await addAttachment(TAGGER, 'planta.pdf')
+      expect(await counts(MARIA)).toEqual({ messages: 1, attachments: 1 })
+      expect(await counts(JOAO)).toEqual({ messages: 1, attachments: 1 })
+
+      ok(await q(MARIA, 'select mark_messages_read(array[$1::uuid]) as inserted', [messageId]))
+      expect(await counts(MARIA)).toEqual({ messages: 0, attachments: 1 })
+      expect(await counts(JOAO)).toEqual({ messages: 1, attachments: 1 })
+
+      expect(ok(await q(MARIA, 'select mark_attachment_viewed($1::uuid) as viewed', [attachmentId]))[0].viewed).toBe(true)
+      expect(await counts(MARIA)).toEqual({ messages: 0, attachments: 0 })
+      expect(await counts(JOAO)).toEqual({ messages: 1, attachments: 1 })
+    })
+
+    it('receber não marca como lido; mensagens e anexos próprios não entram na contagem', async () => {
+      await sendMessage(TAGGER, 'Chegou via realtime')
+      await addAttachment(TAGGER, 'recebido.pdf')
+      expect(await counts(MARIA)).toEqual({ messages: 1, attachments: 1 })
+
+      await sendMessage(MARIA, 'Minha mensagem')
+      await addAttachment(MARIA, 'meu.pdf')
+      expect(await counts(MARIA)).toEqual({ messages: 1, attachments: 1 })
+      expect(await counts(JOAO)).toEqual({ messages: 2, attachments: 2 })
+    })
+
+    it('persiste leituras em transações seguintes, sem expor ou aceitar gravação no estado de outra pessoa', async () => {
+      const messageId = await sendMessage(TAGGER, 'Persistente')
+      const attachmentId = await addAttachment(TAGGER, 'persistente.pdf')
+      ok(await q(MARIA, 'select mark_messages_read(array[$1::uuid])', [messageId]))
+      ok(await q(MARIA, 'select mark_attachment_viewed($1::uuid)', [attachmentId]))
+      expect(await counts(MARIA)).toEqual({ messages: 0, attachments: 0 })
+      expect(ok(await q(JOAO, 'select message_id from message_reads where user_id=$1', [MARIA]))).toEqual([])
+      expect(ok(await q(JOAO, 'select attachment_id from attachment_reads where user_id=$1', [MARIA]))).toEqual([])
+      expect(ok(await q(MARIA, 'select message_id from message_reads where user_id=$1', [MARIA]))).toHaveLength(1)
+      denied(await q(JOAO, 'insert into message_reads (user_id,message_id) values ($1,$2)', [MARIA, messageId]))
+      denied(await q(JOAO, 'insert into attachment_reads (user_id,attachment_id) values ($1,$2)', [MARIA, attachmentId]))
+      denied(await q(MARIA, 'update message_reads set read_at=now() where user_id=$1', [MARIA]))
+      denied(await q(MARIA, 'delete from attachment_reads where user_id=$1', [MARIA]))
+      expect(ok(await q(MARIA, 'select notification_started_at from notification_config where singleton')).length).toBe(1)
+      denied(await q(MARIA, 'update notification_config set notification_started_at=now()'))
+    })
+
+    it('ignora mensagens próprias/inexistentes e anexos próprios/inacessíveis', async () => {
+      const ownMessage = await sendMessage(MARIA, 'Própria')
+      expect(ok(await q(MARIA, 'select mark_messages_read(array[$1::uuid]) as inserted', [ownMessage]))[0].inserted).toBe(0)
+      expect(ok(await q(MARIA, "select mark_messages_read(array['ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid]) as inserted"))[0].inserted).toBe(0)
+      const ownAttachment = await addAttachment(MARIA, 'proprio.pdf')
+      expect(ok(await q(MARIA, 'select mark_attachment_viewed($1::uuid) as viewed', [ownAttachment]))[0].viewed).toBe(false)
+      expect(ok(await q(MARIA, "select mark_attachment_viewed('ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid) as viewed"))[0].viewed).toBe(false)
+      const missingObject = ok(await q(TAGGER, `insert into attachments (name,ext,size,storage_path,uploaded_by)
+        values ('sem-arquivo.pdf','.pdf',10,'${TAGGER}/missing.pdf',$1) returning id`, [TAGGER]))[0].id as string
+      expect(ok(await q(MARIA, 'select mark_attachment_viewed($1::uuid) as viewed', [missingObject]))[0].viewed).toBe(false)
+      expect(await counts(MARIA)).toEqual({ messages: 0, attachments: 0 })
+      denied(await q(BLOQ, 'select mark_messages_read(array[$1::uuid])', [ownMessage]))
+    })
+
+    it('operações concorrentes não duplicam leituras nem afetam o estado de outro usuário', async () => {
+      const messageId = await sendMessage(TAGGER, 'Concorrente')
+      const attachmentId = await addAttachment(TAGGER, 'concorrente.pdf')
+      const results = await Promise.all([
+        q(MARIA, 'select mark_messages_read(array[$1::uuid]) as inserted', [messageId]),
+        q(MARIA, 'select mark_messages_read(array[$1::uuid]) as inserted', [messageId])
+      ])
+      expect(results.every((result) => !result.error)).toBe(true)
+      expect(results.reduce((sum, result) => sum + Number(result.rows[0].inserted), 0)).toBe(1)
+      expect((await priv('select count(*)::int as n from message_reads where user_id=$1 and message_id=$2', [MARIA, messageId])).rows[0].n).toBe(1)
+
+      const views = await Promise.all([
+        q(MARIA, 'select mark_attachment_viewed($1::uuid) as viewed', [attachmentId]),
+        q(JOAO, 'select mark_attachment_viewed($1::uuid) as viewed', [attachmentId])
+      ])
+      expect(views.every((result) => !result.error)).toBe(true)
+      expect((await priv('select count(*)::int as n from attachment_reads where attachment_id=$1', [attachmentId])).rows[0].n).toBe(2)
+      expect(await counts(MARIA)).toEqual({ messages: 0, attachments: 0 })
+      expect(await counts(JOAO)).toEqual({ messages: 1, attachments: 0 })
+    })
+
+    it('publica as duas tabelas de leitura no Realtime', async () => {
+      const result = await priv(`select tablename from pg_publication_tables where pubname='supabase_realtime'
+        and schemaname='public' and tablename in ('message_reads','attachment_reads') order by tablename`)
+      expect(result.rows.map((row) => row.tablename)).toEqual(['attachment_reads', 'message_reads'])
     })
   })
 

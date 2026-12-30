@@ -36,7 +36,7 @@ export type PersonNodeData = { person: Person; tags: Tag[]; color: string }
 export type CityNodeData = { city: City; cargo: 'active' | 'dim' | 'none' }
 
 /** Anexo global (DXF/DWG/PDF/ZIP). Não pertence a cliente, cidade nem pedido; vale por 60 min a partir de createdAt. */
-export interface AttachmentInfo { id: string; name: string; ext: string; size: number; createdAt: number; expiresAt: number; storedName: string }
+export interface AttachmentInfo { id: string; name: string; ext: string; size: number; createdAt: number; expiresAt: number; storedName: string; uploadedBy?: string | null }
 
 /** Chat local em rede (um computador é o servidor). Histórico do dia, apagado às 00:00. */
 export interface ChatMessage { id: string; userId: string; userName: string; deviceId: string; text: string; ts: number }

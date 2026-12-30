@@ -3,6 +3,7 @@ import { ReactFlowProvider } from '@xyflow/react'
 import type { FocusRequest, Mode, Person, PersonInput } from './types'
 import { useWorkflow } from './hooks/useWorkflow'
 import { useAuth } from './hooks/useAuth'
+import { useNotifications } from './hooks/useNotifications'
 import WorkflowCanvas from './components/canvas/WorkflowCanvas'
 import CanvasToolbar from './components/toolbar/CanvasToolbar'
 import GridBackground from './components/GridBackground'
@@ -38,6 +39,9 @@ export default function App() {
     })
   }, [])
   const auth = useAuth()
+  const userId = auth.currentUser?.id ?? null
+  const notifications = useNotifications(userId)
+  useEffect(() => { window.vcm?.setNotificationCount(notifications.total) }, [notifications.total])
   // Uma única função de checagem, usada na UI e passada ao hook, que também recusa ações sem permissão.
   const can = useCallback((p: Permission) => userCan(auth.currentUser, p), [auth.currentUser])
   const wf = useWorkflow(can, auth.currentUser?.id ?? null)
@@ -76,7 +80,6 @@ export default function App() {
   }, [wf.data.clients])
 
   // O desfazer/refazer é de quem está logado: entrou, saiu ou trocou de usuário = histórico vazio.
-  const userId = auth.currentUser?.id ?? null
   const { clearHistory } = wf
   useLayoutEffect(() => clearHistory(), [userId, clearHistory])
 
@@ -148,8 +151,8 @@ export default function App() {
             <CargoView people={wf.data.people} tags={wf.data.tags} cities={wf.data.cityRecords} weekday={cargoDay} />
           </div>
         )}
-        <AttachmentsMenu />
-        <ChatWidget user={auth.currentUser} />
+        <AttachmentsMenu key={userId} userId={auth.currentUser.id} onRead={notifications.refresh} />
+        <ChatWidget key={userId} user={auth.currentUser} unreadCount={notifications.messages} onRead={notifications.refresh} />
         <TabBar tab={tab} onChange={setTab} readyCount={readyCount} cargoActive={activeCityIds.size > 0} />
         <UserMenu name={auth.currentUser.name} isAdmin={auth.currentUser.role === 'admin'} canManageClients={can('manageClients')} canManageCities={can('manageCities')} onAdmin={openAdmin} onLogout={() => { setModal(null); auth.logout() }} />
         {tab === 'principal' && <CanvasToolbar

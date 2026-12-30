@@ -1,7 +1,7 @@
 {
   "name": "visual-connection-manager",
   "productName": "ITADOBRAS LASER",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "ITADOBRAS LASER",
   "main": "dist-electron/main.js",
   "author": "ITADOBRAS LASER",
@@ -24,6 +24,12 @@
       "output": "release",
       "buildResources": "build"
     },
+    "extraResources": [
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
+      }
+    ],
     "publish": [
       {
         "provider": "github",
@@ -43,6 +49,7 @@
       "dist-electron/attachmentStore.js"
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -56,6 +63,8 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "runAfterFinish": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
       "perMachine": false
     }
   },

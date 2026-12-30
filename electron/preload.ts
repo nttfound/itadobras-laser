@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('vcm', {
     set: (value: string | null): Promise<boolean> => ipcRenderer.invoke('auth-session:set', value)
   },
   getAppInfo: (): Promise<{ version: string; platform: string }> => ipcRenderer.invoke('app:info'),
+  setNotificationCount: (count: number): void => ipcRenderer.send('notifications:set-count', count),
   attachments: {
     list: (): Promise<AttachmentInfo[]> => ipcRenderer.invoke('attachments:list'),
     add: (): Promise<{ added: AttachmentInfo[]; rejected: string[] }> => ipcRenderer.invoke('attachments:add'),

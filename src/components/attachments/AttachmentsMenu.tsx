@@ -6,12 +6,12 @@ import { iconBtn, primaryBtn } from '../modals/Modal'
 import { ATTACHMENT_FORMATS_TEXT, formatFileSize, remainingText, splitFileName } from '../../utils/attachments'
 
 /** Botão fixo no topo esquerdo + painel com os anexos GLOBAIS (iguais para todos os usuários; expiram em 1 hora). */
-export default function AttachmentsMenu() {
+export default function AttachmentsMenu({ userId, onRead }: { userId: string; onRead: () => void }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const confirming = useRef(false) // enquanto a confirmação de exclusão está aberta, o painel não fecha por baixo dela
   const confirmDelete = useConfirmDelete()
-  const att = useAttachments()
+  const att = useAttachments(userId, onRead)
 
   useEffect(() => {
     if (!open) return

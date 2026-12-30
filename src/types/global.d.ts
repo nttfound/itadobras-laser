@@ -3,6 +3,7 @@ declare global {
   interface Window {
     vcm?: {
       getAppInfo: () => Promise<{ version: string; platform: string }>
+      setNotificationCount: (count: number) => void
       authSession: { get: () => Promise<string | null>; set: (value: string | null) => Promise<boolean> }
       attachments: {
         list: () => Promise<import('./index').AttachmentInfo[]>

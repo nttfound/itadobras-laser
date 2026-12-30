@@ -2,26 +2,27 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { MessageCircle, Minus, Send } from 'lucide-react'
 import type { AppUser } from '../../types'
 import { useChat } from '../../hooks/useChat'
-import { STATUS_TEXT, chatTime, countUnread, isMine } from '../../utils/chat'
+import { STATUS_TEXT, chatTime, isMine } from '../../utils/chat'
 import { inputCls, primaryBtn } from '../modals/Modal'
 
 const DOT = { online: 'bg-emerald-500', connecting: 'bg-amber-400', offline: 'bg-slate-300', error: 'bg-red-500' } as const
 
 /** Botão flutuante (canto inferior direito) + janela do chat. Visível em todas as abas. */
-export default function ChatWidget({ user }: { user: AppUser }) {
+export default function ChatWidget({ user, unreadCount, onRead }: { user: AppUser; unreadCount: number; onRead: () => void }) {
   const chat = useChat(user)
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
-  const [lastSeen, setLastSeen] = useState<string | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const messages = chat.state?.messages ?? []
+  useEffect(() => {
+    if (!open) return
+    const received = messages.filter((message) => message.userId !== user.id).map((message) => message.id)
+    if (received.length) void chat.markRead(received).then((saved) => { if (saved) onRead() })
+  }, [chat.markRead, messages, onRead, open, user.id])
   const lastId = messages[messages.length - 1]?.id ?? null
-  const unread = open ? 0 : countUnread(messages, lastSeen, user.id, chat.deviceId)
-
-  useEffect(() => { if (open) setLastSeen(lastId) }, [open, lastId])
   useLayoutEffect(() => { if (open) listRef.current?.scrollTo({ top: listRef.current.scrollHeight }) }, [open, lastId])
   useEffect(() => { if (open) inputRef.current?.focus() }, [open])
 
@@ -81,7 +82,7 @@ export default function ChatWidget({ user }: { user: AppUser }) {
       <button onClick={() => setOpen((o) => !o)} aria-label={open ? 'Minimizar chat' : 'Abrir chat'} aria-expanded={open} title="Chat"
         className={`relative grid h-10 w-10 place-items-center rounded-xl border border-slate-200 bg-white shadow-node transition hover:bg-slate-50 ${open ? 'text-slate-800' : 'text-slate-500'}`}>
         <MessageCircle size={18} />
-        {unread > 0 && <span data-testid="chat-unread" className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#ff6d5a] px-1 text-[10px] font-semibold tabular-nums text-white">{unread > 9 ? '9+' : unread}</span>}
+        {unreadCount > 0 && <span data-testid="chat-unread" className="absolute -right-1 -top-1 grid h-4 min-w-4 place-items-center rounded-full bg-[#ff6d5a] px-1 text-[10px] font-semibold tabular-nums text-white">{unreadCount > 9 ? '9+' : unreadCount}</span>}
       </button>
     </div>
   )
