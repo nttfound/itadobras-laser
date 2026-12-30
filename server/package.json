@@ -1,0 +1,10 @@
+{
+  "name": "vcm-image-server",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Servidor de imagens do Visual Connection Manager: guarda a API Secret do Cloudinary, valida e envia/apaga imagens.",
+  "main": "index.mjs",
+  "scripts": { "start": "node index.mjs" },
+  "engines": { "node": ">=20" }
+}

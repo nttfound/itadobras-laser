@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Tema do canvas e das abas (uma única fonte): troque aqui para mudar as três de uma vez. */
+:root { --vcm-bg: #0c0e13; --vcm-dot: #2c313d; }
+
+html { color-scheme: light; }
+html, body, #root { height: 100%; margin: 0; }
+body { font-family: theme('fontFamily.sans'); color: #0f172a; background: var(--vcm-bg); overflow: hidden; -webkit-font-smoothing: antialiased; }
+
+.react-flow {
+  /* O React Flow troca o fundo/cores sozinho conforme o tema do Windows (light-dark()). Fixamos o tema do app. */
+  color-scheme: light;
+  --xy-background-color: var(--vcm-bg);
+  background: var(--vcm-bg);
+}
+.vcm-dark-grid { background-color: var(--vcm-bg); }
+.react-flow__node { cursor: default; }
+.react-flow__node.draggable { cursor: grab; }
+.react-flow__node.draggable:active { cursor: grabbing; }
+.react-flow__node .cursor-zoom-in { cursor: zoom-in; }
+.react-flow__edge-path { transition: stroke-width .15s; }
+.react-flow__attribution { background: transparent !important; font-size: 10px; }
+.react-flow__attribution a { color: #64748b; }
+
+.vcm-handle { width: 9px !important; height: 9px !important; background: #fff !important; border: 2px solid #94a3b8 !important; opacity: 0; transition: opacity .15s; }
+.vcm-handle.vcm-handle-on { opacity: .9; }
+.vcm-handle.target { pointer-events: none; }
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; }
+.vcm-dark-grid ::-webkit-scrollbar-thumb { background: #3b4252; }
+
+@keyframes pop { from { opacity: 0; transform: scale(.97) translateY(4px); } to { opacity: 1; transform: none; } }
+.pop { animation: pop .14s ease-out; }

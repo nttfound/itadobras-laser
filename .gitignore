@@ -1,0 +1,15 @@
+node_modules
+dist
+dist-electron
+release
+
+# credenciais: nunca versionar
+.env
+.env.*
+!.env.example
+server/.env
+
+# Supabase
+supabase/functions/.env
+supabase/.temp
+supabase/.branches

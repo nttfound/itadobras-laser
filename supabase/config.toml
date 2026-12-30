@@ -1,0 +1,11 @@
+# Configuração da Supabase CLI (supabase link --project-ref bwwxvoxweuxzndevgwzw)
+project_id = "bwwxvoxweuxzndevgwzw"
+
+# A verificação do token é feita no código (auth.getUser) para funcionar com qualquer tipo de chave JWT;
+# maintenance usa um segredo próprio (CRON_SECRET).
+[functions.admin-users]
+verify_jwt = false
+[functions.images]
+verify_jwt = false
+[functions.maintenance]
+verify_jwt = false

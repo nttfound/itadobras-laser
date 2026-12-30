@@ -1,0 +1,7 @@
+{
+  "name": "vcm-backend-scripts",
+  "private": true,
+  "type": "module",
+  "description": "Ferramentas de configuração/verificação do backend (isoladas do aplicativo).",
+  "dependencies": { "@supabase/supabase-js": "^2" }
+}
