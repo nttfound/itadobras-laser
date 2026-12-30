@@ -2,13 +2,12 @@
 import { authenticate, serviceClient } from '../_shared/context.ts'
 import { reply, toResponse } from '../_shared/http.ts'
 import { cloudinaryConfig } from '../_shared/cloudinary.ts'
-import { authorized, handleImageUpload, MAX_BYTES } from '../_shared/images.ts'
+import { handleImageUpload, MAX_BYTES } from '../_shared/images.ts'
 
 const env = (k: string) => Deno.env.get(k)
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') return new Response('ok', { headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-owner-id, x-folder, x-app-token', 'Access-Control-Allow-Methods': 'POST, OPTIONS' } })
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-owner-id, x-folder', 'Access-Control-Allow-Methods': 'POST, OPTIONS' } })
   if (req.method !== 'POST') return toResponse(reply(405, { error: 'Método não permitido.' }))
-  if (!(await authorized(env('VCM_APP_TOKEN') ?? '', req.headers.get('x-app-token') ?? ''))) return toResponse(reply(401, { error: 'Aplicativo não autorizado.' }))
   const actor = await authenticate(req)
   if (actor instanceof Response) return actor
   if (actor.role !== 'admin') {

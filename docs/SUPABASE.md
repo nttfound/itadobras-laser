@@ -37,9 +37,8 @@ Sem versão, a função apenas **cria** (id existente = erro `23505`). Com vers�
 
 ## Imagens no aplicativo
 App → função `images` → Cloudinary. Não precisa de migrations, contas Supabase nem configuração por computador.
-Secrets da função: `CLOUDINARY_URL` e `VCM_APP_TOKEN` (64 caracteres aleatórios). O mesmo `VCM_APP_TOKEN` e `VITE_SUPABASE_URL`
-vão no `.env` da raiz e são embutidos no instalador. Quem tiver o instalador consegue extrair a chave e **enviar** imagens
-(não consegue ler a API Secret nem apagar arquivos). Se vazar: troque o secret e gere um novo instalador.
+Secrets da função: `CLOUDINARY_URL`. O app embute somente a URL pública do projeto e envia o JWT da sessão para a função,
+que valida a conta ativa e a permissão de envio antes de chamar o Cloudinary.
 Remover a imagem de um cadastro apaga só a referência. Nenhuma rotina apaga arquivos no Cloudinary.
 
 ## Exclusão de usuários e imagens

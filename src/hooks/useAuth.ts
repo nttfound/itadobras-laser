@@ -137,7 +137,7 @@ export function useAuth() {
       if (!uid) return
       void refreshSessionUser(uid, revisionRef.current, true)
     }
-    const channel = db.channel('auth-profiles')
+    const channel = db.channel(`auth-profiles:${crypto.randomUUID()}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, refreshCurrentUser)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'user_permissions' }, refreshCurrentUser)
       .subscribe()

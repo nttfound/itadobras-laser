@@ -6,20 +6,42 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => {
   let rows: any[] = []
   let statusHandler: ((status: string) => void) | undefined
+  const channels = new Map<string, any>()
+  const topics: string[] = []
+  const pendingRemovals: (() => void)[] = []
   const query: any = { select: vi.fn(() => query), order: vi.fn(async () => ({ data: rows, error: null })) }
-  const channel: any = {
-    on: vi.fn(() => channel),
-    subscribe: vi.fn((handler: (status: string) => void) => { statusHandler = handler; return channel })
+  const db = {
+    from: vi.fn(() => query),
+    channel: vi.fn((topic: string) => {
+      topics.push(topic)
+      const existing = channels.get(topic)
+      if (existing) return existing
+      const channel: any = {
+        topic,
+        subscribed: false,
+        order: [] as string[],
+        on: vi.fn(() => {
+          if (channel.subscribed) throw new Error(`cannot add postgres_changes callbacks for ${topic} after subscribe().`)
+          channel.order.push('on'); return channel
+        }),
+        subscribe: vi.fn((handler: (status: string) => void) => { channel.order.push('subscribe'); channel.subscribed = true; statusHandler = handler; return channel })
+      }
+      channels.set(topic, channel)
+      return channel
+    }),
+    removeChannel: vi.fn((channel: { topic: string }) => new Promise((resolve) => {
+      pendingRemovals.push(() => { channels.delete(channel.topic); resolve('ok') })
+    }))
   }
-  const db = { from: vi.fn(() => query), channel: vi.fn(() => channel), removeChannel: vi.fn() }
   Object.assign(db, {
     rpc: vi.fn(async () => ({ data: true, error: null })),
     storage: { from: vi.fn(() => ({ createSignedUrl: vi.fn(async () => ({ data: { signedUrl: 'https://files.invalid/file.pdf' }, error: null })) })) }
   })
   return {
-    db, channel, query,
+    db, query, topics, channels,
     setRows: (value: any[]) => { rows = value },
-    reconnect: () => statusHandler?.('SUBSCRIBED')
+    reconnect: () => statusHandler?.('SUBSCRIBED'),
+    finishRemovals: () => { while (pendingRemovals.length) pendingRemovals.shift()?.() }
   }
 })
 
@@ -48,7 +70,9 @@ async function renderHook() {
 beforeEach(() => {
   mocks.setRows([row('own', 'u1'), row('first', 'u2')])
   mocks.db.from.mockClear()
-  mocks.channel.subscribe.mockClear()
+  mocks.topics.length = 0
+  mocks.channels.clear()
+  mocks.finishRemovals()
   ;(mocks.db as any).rpc.mockClear()
 })
 
@@ -60,6 +84,19 @@ describe('useAttachments Realtime reconnect', () => {
     await act(async () => { mocks.reconnect(); await Promise.resolve() })
     expect(result.current.items.map((item) => item.id)).toEqual(['own', 'first', 'second'])
     unmount()
+  })
+
+  it('uses a fresh channel topic when a hook remounts before async cleanup finishes', async () => {
+    const first = await renderHook()
+    const firstTopic = mocks.topics[0]
+    first.unmount() // removeChannel is intentionally still pending
+    const second = await renderHook()
+    const secondTopic = mocks.topics[1]
+    expect(secondTopic).not.toBe(firstTopic)
+    expect(mocks.channels.get(secondTopic).order).toEqual(['on', 'subscribe'])
+    expect(second.result.current.items).toHaveLength(2)
+    second.unmount()
+    mocks.finishRemovals()
   })
 
   it('does not mark an incoming attachment on receipt, and marks only after download starts', async () => {

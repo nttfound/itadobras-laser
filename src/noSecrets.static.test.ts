@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 /** O app distribuído (renderer + Main) não pode conter credenciais do Cloudinary: elas existem só em /server. */
-const SECRET_SHAPES = /apiSecret|api_secret|CLOUDINARY_URL|cloudinary:\/\/[^\s'"`]+@/
+const SECRET_SHAPES = /apiSecret|api_secret|CLOUDINARY_URL|cloudinary:\/\/[^\s'"`]+@|VCM_APP_TOKEN|x-app-token|sb_secret_[A-Za-z0-9_-]{16,}/
 function files(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const p = path.join(dir, e.name)

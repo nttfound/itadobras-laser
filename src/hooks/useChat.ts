@@ -18,7 +18,7 @@ export function useChat(user: AppUser) {
       setMessages((data ?? []).map((m) => ({ id: m.id, userId: m.user_id, userName: m.user_name, deviceId: 'cloud', text: m.content, ts: new Date(m.created_at).getTime() })))
     }
     void load()
-    const channel = db.channel('chat-messages').on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, () => { void load() }).subscribe((status) => {
+    const channel = db.channel(`chat-messages:${crypto.randomUUID()}`).on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, () => { void load() }).subscribe((status) => {
       if (status === 'SUBSCRIBED') void load() // snapshot after initial join and every Realtime reconnection
     })
     return () => { alive = false; loadSequence++; void db.removeChannel(channel) }

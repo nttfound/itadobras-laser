@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { CloudImage, Person } from '../types'
+import { requireSupabase } from '../services/supabase'
 
 /**
  * Ao abrir o app (uma vez), com o servidor de imagens configurado, migra para a nuvem as imagens
@@ -14,10 +15,12 @@ export function useCloudImages(people: Person[], apply: (list: { personId: strin
     void (async () => {
       try {
         if (!(await api.status()).configured) return
+        const { data: { session } } = await requireSupabase().auth.getSession()
+        if (!session) return
         const migrated: { personId: string; image: CloudImage }[] = []
         for (const p of people) {
           if (!p.imageId || p.image) continue
-          const r = await api.migrate(p.imageId, p.clientId ?? p.id)
+          const r = await api.migrate(p.imageId, p.clientId ?? p.id, session.access_token)
           if (r.ok) migrated.push({ personId: p.id, image: r.image }) // se falhar, continua local e tenta na próxima abertura
         }
         if (migrated.length) apply(migrated)

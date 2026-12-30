@@ -5,9 +5,9 @@ import os from 'node:os'
 import path from 'node:path'
 import http from 'node:http'
 import { CloudImageClient, CloudRegistry, loadCloudConfig, parseServerUrl } from './cloudImages'
-import { authorized, handleImageUpload } from '../supabase/functions/_shared/images'
+import { handleImageUpload } from '../supabase/functions/_shared/images'
 
-const TOKEN = 'a'.repeat(64)
+const USER_JWT = 'user-session-jwt-for-test'
 const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.from([1, 2, 3, 4]), Buffer.from('WEBPVP8 '), Buffer.alloc(200_000, 9)])
 const cloud = { cloudName: 'c', apiKey: '1', apiSecret: 's', apiBase: 'https://api.cloudinary.test' }
 let server: http.Server, url: string, root: string, failures: number
@@ -23,7 +23,8 @@ beforeEach(async () => {
   server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer)
     const r = req.url !== '/functions/v1/images' ? { status: 404, body: {} }
-      : !(await authorized(TOKEN, String(req.headers['x-app-token'] ?? ''))) ? { status: 401, body: {} }
+      : !String(req.headers.authorization ?? '').startsWith('Bearer ') ? { status: 401, body: {} }
+        : String(req.headers.authorization).slice(7) === 'inactive-session-jwt' ? { status: 403, body: {} }
         : await handleImageUpload({ cfg: cloud, fetchImpl, bytes: new Uint8Array(Buffer.concat(chunks)), folder: String(req.headers['x-folder']), owner: String(req.headers['x-owner-id']) })
     res.writeHead(r.status); res.end(JSON.stringify(r.body))
   })
@@ -31,35 +32,36 @@ beforeEach(async () => {
   url = `http://127.0.0.1:${(server.address() as { port: number }).port}`
 })
 afterEach(() => { server.close(); fs.rmSync(root, { recursive: true, force: true }) })
-const client = (o = {}, token = TOKEN) => new CloudImageClient({ url, token }, { retryDelayMs: 1, ...o })
+const client = (o = {}) => new CloudImageClient({ url }, { retryDelayMs: 1, ...o })
 
 describe('configuração embutida no build', () => {
   it('sem arquivo, URL insegura ou chave curta = não configurado', () => {
     const file = path.join(root, 'image-server.config.json')
-    const write = (u: string, token: string) => { fs.writeFileSync(file, JSON.stringify({ url: u, token })); return loadCloudConfig(file) }
+    const write = (u: string, extra = '') => { fs.writeFileSync(file, JSON.stringify({ url: u, extra })); return loadCloudConfig(file) }
     expect(loadCloudConfig(file)).toBeNull()
-    expect(write('https://p.supabase.co/', TOKEN)).toEqual({ url: 'https://p.supabase.co', token: TOKEN })
-    expect(write('http://p.supabase.co', TOKEN)).toBeNull(); expect(write('https://p.supabase.co', 'curta')).toBeNull()
+    expect(write('https://p.supabase.co/')).toEqual({ url: 'https://p.supabase.co' })
+    expect(write('http://p.supabase.co')).toBeNull()
     expect(parseServerUrl('http://localhost:1')).not.toBeNull()
   })
 })
 
 describe('envio', () => {
-  it('envia sem login, informa progresso e devolve os dados do cadastro', async () => {
+  it('envia o JWT da sessão, informa progresso e devolve os dados do cadastro', async () => {
     const pcts: number[] = []
-    const img = await client().upload(WEBP, 'pessoas', 'client-9', (p) => pcts.push(p))
+    const img = await client().upload(WEBP, 'pessoas', 'client-9', USER_JWT, (p) => pcts.push(p))
     expect(img.publicId).toMatch(/^visual-connection-manager\/pessoas\/client-9_[a-f0-9]{16}$/)
     expect(img).toMatchObject({ ownerId: 'client-9', ownerType: 'pessoa', width: 640 }); expect(pcts.at(-1)).toBe(100)
   })
   it('falha temporária é repetida; persistente vira mensagem', async () => {
-    failures = 2; await expect(client().upload(WEBP, 'pessoas', 'c1')).resolves.toBeTruthy()
-    failures = 99; await expect(client({ retries: 1 }).upload(WEBP, 'pessoas', 'c1')).rejects.toThrow(/Cloudinary|indisponível/)
+    failures = 2; await expect(client().upload(WEBP, 'pessoas', 'c1', USER_JWT)).resolves.toBeTruthy()
+    failures = 99; await expect(client({ retries: 1 }).upload(WEBP, 'pessoas', 'c1', USER_JWT)).rejects.toThrow(/Cloudinary|indisponível/)
   })
-  it('chave errada, formato inválido e servidor fora do ar', async () => {
-    await expect(client({}, 'b'.repeat(64)).upload(WEBP, 'pessoas', 'c1')).rejects.toThrow(/autenticação no servidor de imagens/)
-    await expect(client().upload(Buffer.from('%PDF-1.4'), 'pessoas', 'c1')).rejects.toThrow(/Formato/)
+  it('sessão ausente ou inativa, formato inválido e servidor fora do ar', async () => {
+    await expect(client().upload(WEBP, 'pessoas', 'c1', '')).rejects.toThrow(/autenticação no servidor de imagens/)
+    await expect(client().upload(WEBP, 'pessoas', 'c1', 'inactive-session-jwt')).rejects.toThrow(/servidor de imagens está indisponível/)
+    await expect(client().upload(Buffer.from('%PDF-1.4'), 'pessoas', 'c1', USER_JWT)).rejects.toThrow(/Formato/)
     server.close()
-    await expect(client({ retries: 0 }).upload(WEBP, 'pessoas', 'c1')).rejects.toThrow(/Sem conexão/)
+    await expect(client({ retries: 0 }).upload(WEBP, 'pessoas', 'c1', USER_JWT)).rejects.toThrow(/Sem conexão/)
   })
 })
 

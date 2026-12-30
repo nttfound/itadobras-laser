@@ -1,5 +1,5 @@
 // Envio de imagem ao Cloudinary. Sem banco de dados e sem exclusão: nenhum arquivo é apagado por aqui.
-// Proteção: chave do aplicativo (secret VCM_APP_TOKEN), tipo real, tamanho e destino restrito.
+// A autenticação e as permissões são verificadas pela Edge Function antes do upload.
 import { type CloudinaryConfig, cloudinaryUpload, sha256Hex } from './cloudinary.ts'
 import { reply, safeEqual, type Reply } from './http.ts'
 
@@ -16,9 +16,6 @@ export function detectFormat(b: Uint8Array): { format: string; mime: string } | 
   if (b.length > 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => b[i] === v)) return { format: 'png', mime: 'image/png' }
   return null
 }
-
-/** Confere a chave antes de qualquer leitura do corpo. */
-export const authorized = async (expected: string, given: string) => expected.length >= 32 && (await safeEqual(expected, given))
 
 export async function handleImageUpload(d: { cfg: CloudinaryConfig | null; bytes: Uint8Array; folder: string; owner: string; fetchImpl?: typeof fetch }): Promise<Reply> {
   if (!d.cfg) return reply(500, { error: 'Cloudinary não configurado no servidor.' })

@@ -84,11 +84,10 @@ if (token) {
   section('4. Funções com login de administrador')
   const au = await call('/functions/v1/admin-users', { method: 'POST', token, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'create', username: '!', name: 'x', password: 'x' }) })
   check(au.status === 400, 'admin-users reconhece o administrador (chave secreta configurada)', au.status === 401 || au.status === 403 || au.status === 500 ? `status ${au.status}: confira o secret VCM_SECRET_KEY` : `status ${au.status}`)
-  // A função "images" não usa login: exige a chave do aplicativo (VCM_APP_TOKEN). Corpo vazio = nada é enviado.
-  if (process.env.VCM_APP_TOKEN) {
-    const im = await call('/functions/v1/images', { method: 'POST', headers: { 'x-app-token': process.env.VCM_APP_TOKEN, 'x-folder': 'pessoas', 'x-owner-id': 'teste', 'Content-Type': 'application/octet-stream' }, body: '' })
-    check(im.status === 400, 'images: aceita a chave do aplicativo e tem o Cloudinary configurado', `status ${im.status} ${im.json?.error ?? ''}`)
-  } else skip('defina VCM_APP_TOKEN para testar a função images')
+  const anonImage = await call('/functions/v1/images', { method: 'POST', headers: { 'x-folder': 'pessoas', 'x-owner-id': 'teste', 'Content-Type': 'application/octet-stream' }, body: '' })
+  check(anonImage.status === 401, 'images: rejeita requisições sem sessão', `status ${anonImage.status}`)
+  const im = await call('/functions/v1/images', { method: 'POST', token, headers: { 'x-folder': 'pessoas', 'x-owner-id': 'teste', 'Content-Type': 'application/octet-stream' }, body: '' })
+  check(im.status === 400, 'images: aceita sessão válida e Cloudinary está configurado', `status ${im.status} ${im.json?.error ?? ''}`)
   if (cron) {
     const mt = await call('/functions/v1/maintenance', { method: 'POST', token: cron, body: '{}' })
     check(mt.status === 200 && Array.isArray(mt.json?.errors) && mt.json.errors.length === 0, 'maintenance executa sem erros', `status ${mt.status} ${JSON.stringify(mt.json)}`)

@@ -20,7 +20,7 @@ contextBridge.exposeInMainWorld('vcm', {
   cloud: {
     status: (): Promise<{ configured: boolean }> => ipcRenderer.invoke('cloud:status'),
     upload: (bytes: Uint8Array, opts: { kind: 'clientes' | 'pessoas' | 'outros'; ownerId: string; accessToken: string }) => ipcRenderer.invoke('cloud:upload', bytes, opts),
-    migrate: (legacyId: string, ownerId: string) => ipcRenderer.invoke('cloud:migrate', legacyId, ownerId),
+    migrate: (legacyId: string, ownerId: string, accessToken: string) => ipcRenderer.invoke('cloud:migrate', legacyId, ownerId, accessToken),
     onProgress: (cb: (pct: number) => void): (() => void) => {
       const h = (_e: unknown, pct: number) => cb(pct)
       ipcRenderer.on('cloud:progress', h)

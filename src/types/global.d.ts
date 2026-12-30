@@ -14,7 +14,7 @@ declare global {
       cloud: {
         status: () => Promise<{ configured: boolean }>
         upload: (bytes: Uint8Array, opts: { kind: 'clientes' | 'pessoas' | 'outros'; ownerId: string; accessToken: string }) => Promise<{ ok: true; image: import('./index').CloudImage } | { ok: false; error: string }>
-        migrate: (legacyId: string, ownerId: string) => Promise<{ ok: true; image: import('./index').CloudImage } | { ok: false; error: string }>
+        migrate: (legacyId: string, ownerId: string, accessToken: string) => Promise<{ ok: true; image: import('./index').CloudImage } | { ok: false; error: string }>
         onProgress: (cb: (pct: number) => void) => () => void
       }
       readClipboardImage: () => Promise<Uint8Array | null>

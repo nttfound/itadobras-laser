@@ -1,7 +1,7 @@
 // Utilitários comuns às Edge Functions (Deno e testes em Node: só Web APIs)
 export const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-owner-id, x-folder, x-app-token',
+  'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info, x-owner-id, x-folder',
   'Access-Control-Allow-Methods': 'POST, OPTIONS'
 }
 export interface Reply { status: number; body: unknown }

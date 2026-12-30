@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import { cloudinaryConfig, sign } from '../functions/_shared/cloudinary.ts'
-import { authorized, handleImageUpload } from '../functions/_shared/images.ts'
+import { handleImageUpload } from '../functions/_shared/images.ts'
 import { handleAdminUsers, type Actor, type Profile, type UsersRepo } from '../functions/_shared/adminUsers.ts'
 import { findStray, runMaintenance, type MaintenanceRepo } from '../functions/_shared/maintenance.ts'
 import { safeEqual } from '../functions/_shared/http.ts'
@@ -38,11 +38,6 @@ describe('função images', () => {
     const run = (over: Record<string, unknown> = {}) => handleImageUpload({ cfg, bytes: WEBP, folder: 'pessoas', owner: 'person-1', fetchImpl, ...over } as never)
     return { run, calls }
   }
-  it('exige a chave do aplicativo, com 32+ caracteres no servidor', async () => {
-    const key = 'k'.repeat(64)
-    expect(await authorized(key, key)).toBe(true)
-    for (const [e, g] of [[key, ''], [key, key + 'x'], ['', ''], ['curta', 'curta']]) expect(await authorized(e, g)).toBe(false)
-  })
   it('valida destino, tamanho e formato real antes de falar com o Cloudinary', async () => {
     const t = setup()
     for (const over of [{ folder: '../x' }, { owner: '../x' }, { bytes: new Uint8Array() }]) expect((await t.run(over)).status).toBe(400)

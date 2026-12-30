@@ -5,7 +5,7 @@ import path from 'node:path'
 
 /**
  * Imagens na nuvem (Cloudinary) pela Edge Function `images` do Supabase. O app nunca conhece a API Secret:
- * leva só o endereço do projeto e a chave do aplicativo, embutidos no build.
+ * leva somente a URL pública do projeto e encaminha o JWT da sessão do usuário.
  * Node puro (sem Electron) para ser testável.
  */
 export type CloudKind = 'clientes' | 'pessoas' | 'outros'
@@ -29,7 +29,7 @@ export interface CloudImage {
   ownerId: string       // cliente/pessoa relacionado
   ownerType: 'cliente' | 'pessoa' | 'outro'
 }
-export interface CloudConfig { url: string; token: string }
+export interface CloudConfig { url: string }
 
 export class CloudError extends Error {
   constructor(message: string, readonly retryable = false) { super(message) }
@@ -44,12 +44,12 @@ export function parseServerUrl(raw: string): URL | null {
   } catch { return null }
 }
 
-/** Lê o arquivo gerado no build (scripts/build-config.mjs). Nada é configurado em cada computador. */
+/** Lê a URL pública do projeto gerada no build (scripts/build-config.mjs). */
 export function loadCloudConfig(file: string): CloudConfig | null {
   try {
     const c = JSON.parse(fs.readFileSync(file, 'utf8'))
-    const url = String(c.url ?? '').trim(), token = String(c.token ?? '').trim()
-    return parseServerUrl(url) && token.length >= 32 ? { url: url.replace(/\/$/, ''), token } : null
+    const url = String(c.url ?? '').trim()
+    return parseServerUrl(url) ? { url: url.replace(/\/$/, '') } : null
   } catch { return null }
 }
 
@@ -69,7 +69,7 @@ export class CloudImageClient {
       const req = lib.request({
         hostname: this.base.hostname, port: this.base.port || undefined, method, timeout: this.opts.timeoutMs ?? 30_000,
         path: `${this.base.pathname.replace(/\/$/, '')}${pathAndQuery}`,
-        headers: { 'x-app-token': this.cfg.token, ...headers, ...(body ? { 'Content-Length': String(body.length) } : {}) }
+        headers: { ...headers, ...(body ? { 'Content-Length': String(body.length) } : {}) }
       }, (res) => {
         const chunks: Buffer[] = []
         res.on('data', (c: Buffer) => chunks.push(c))
@@ -115,10 +115,10 @@ export class CloudImageClient {
   }
 
   /** Reenviar é seguro: o servidor usa public_id por conteúdo+dono (não cria duplicata). */
-  upload(bytes: Buffer, kind: CloudKind, ownerId: string, onProgress?: (pct: number) => void, accessToken?: string): Promise<CloudImage> {
+  upload(bytes: Buffer, kind: CloudKind, ownerId: string, accessToken: string, onProgress?: (pct: number) => void): Promise<CloudImage> {
     return this.withRetry(async () => {
       onProgress?.(0)
-      const r = await this.request('POST', '/functions/v1/images', { 'Content-Type': 'application/octet-stream', 'x-folder': kind, 'x-owner-id': ownerId, ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) }, bytes, onProgress)
+      const r = await this.request('POST', '/functions/v1/images', { 'Content-Type': 'application/octet-stream', 'x-folder': kind, 'x-owner-id': ownerId, Authorization: `Bearer ${accessToken}` }, bytes, onProgress)
       if (r.status !== 200) this.fail(r)
       const b = r.body
       if (!isPublicId(b.publicId) || typeof b.url !== 'string' || !b.url.startsWith('http')) throw new CloudError('Resposta inválida do servidor de imagens.')

@@ -48,7 +48,7 @@ export function useNotifications(userId: string | null) {
     }
 
     scheduleRefresh()
-    const channel = db.channel(`notification-counts:${userId}`)
+    const channel = db.channel(`notification-counts:${crypto.randomUUID()}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, scheduleRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'attachments' }, scheduleRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'message_reads', filter: `user_id=eq.${userId}` }, scheduleRefresh)

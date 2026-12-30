@@ -111,8 +111,8 @@ ipcMain.handle('attachments:download', async (e, id: unknown) => {
 ipcMain.handle('attachments:remove', (_e, id: unknown) => (typeof id === 'string' ? attachments.remove(id) : false))
 
 /** Com o app fechado, um processo leve e separado continua apagando os anexos quando vencerem. */
-// Imagens na nuvem (Cloudinary) pela Edge Function `images`. A API Secret fica só no servidor; o app leva o endereço
-// e a chave do aplicativo embutidos no build. O arquivo fica no Cloudinary; o app nunca o apaga.
+// Imagens na nuvem (Cloudinary) pela Edge Function `images`. A API Secret fica só no servidor; o app encaminha
+// o JWT da sessão autenticada. O arquivo fica no Cloudinary; o app nunca o apaga.
 // ---------------------------------------------------------------------------------------------
 const cloudRegistry = new CloudRegistry(path.join(app.getPath('userData'), 'cloud-registry.json'))
 const cloudConfig = loadCloudConfig(path.join(__dirname, 'image-server.config.json'))
@@ -125,7 +125,7 @@ async function cloudUpload(e: Electron.IpcMainInvokeEvent, bytes: Buffer, kind: 
   const client = cloudClient()
   if (!client) return { ok: false as const, error: NOT_CONFIGURED }
   try {
-    const image = await client.upload(bytes, kind, ownerId, (pct) => { if (!e.sender.isDestroyed()) e.sender.send('cloud:progress', pct) }, accessToken)
+    const image = await client.upload(bytes, kind, ownerId, accessToken ?? '', (pct) => { if (!e.sender.isDestroyed()) e.sender.send('cloud:progress', pct) })
     cloudRegistry.add(image) // lembrar o que foi enviado, para poder limpar depois se ficar sem uso
     return { ok: true as const, image }
   } catch (err) {
@@ -142,10 +142,10 @@ ipcMain.handle('cloud:upload', (e, raw: unknown, opts: unknown) => {
   return cloudUpload(e, bytes, kind, owner, o.accessToken)
 })
 // Migração única: sobe para a nuvem uma imagem que estava salva só neste computador.
-ipcMain.handle('cloud:migrate', async (e, legacyId: unknown, ownerRaw: unknown) => {
+ipcMain.handle('cloud:migrate', async (e, legacyId: unknown, ownerRaw: unknown, accessToken: unknown) => {
   const owner = parseOwner(ownerRaw)
-  if (typeof legacyId !== 'string' || !ID_RE.test(legacyId) || !owner) return { ok: false, error: 'Dados inválidos.' }
-  try { return await cloudUpload(e, await fs.promises.readFile(path.join(imagesDir(), `${legacyId}.webp`)), 'pessoas', owner) } catch { return { ok: false, error: 'Imagem local não encontrada.' } }
+  if (typeof legacyId !== 'string' || !ID_RE.test(legacyId) || !owner || typeof accessToken !== 'string' || accessToken.length < 20) return { ok: false, error: 'Dados inválidos ou sessão expirada.' }
+  try { return await cloudUpload(e, await fs.promises.readFile(path.join(imagesDir(), `${legacyId}.webp`)), 'pessoas', owner, accessToken) } catch { return { ok: false, error: 'Imagem local não encontrada.' } }
 })
 ipcMain.handle('app:info', () => ({ version: app.getVersion(), platform: process.platform }))
 
@@ -188,6 +188,20 @@ function createWindow(): void {
     if (choice === 1) e.preventDefault() // preventDefault aqui = permitir o fechamento
   })
 
+  // Report the actual startup failure instead of leaving a silent dark window in packaged builds.
+  win.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+    if (level >= 2) console.error(`[renderer] ${message} (${sourceId}:${line})`)
+  })
+  win.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
+    if (isMainFrame) console.error(`[renderer:load] ${code} ${description}: ${url}`)
+  })
+  win.webContents.on('preload-error', (_event, preloadPath, error) => {
+    console.error(`[renderer:preload] ${preloadPath}: ${error.stack ?? error.message}`)
+  })
+  win.webContents.on('render-process-gone', (_event, details) => {
+    console.error(`[renderer:gone] ${details.reason}: ${details.exitCode}`)
+  })
+
   // Links externos abrem no navegador do sistema; a janela nunca navega para fora do app
   // (isso também impede que soltar um arquivo na janela a faça abrir o arquivo).
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -198,8 +212,8 @@ function createWindow(): void {
     if (!devUrl || !url.startsWith(devUrl)) e.preventDefault()
   })
 
-  if (devUrl) void win.loadURL(devUrl)
-  else void win.loadFile(path.join(__dirname, '../dist/index.html'))
+  const load = devUrl ? win.loadURL(devUrl) : win.loadFile(path.join(__dirname, '../dist/index.html'))
+  void load.catch((error: unknown) => console.error('[renderer:load]', error))
 }
 
 app.whenReady().then(() => {

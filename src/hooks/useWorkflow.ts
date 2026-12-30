@@ -125,7 +125,7 @@ export function useWorkflow(can: (p: Permission) => boolean = () => true, sessio
       window.clearTimeout(debounceTimer)
       debounceTimer = window.setTimeout(flushRealtime, 250)
     }
-    let channel = db.channel('workflow-data')
+    let channel = db.channel(`workflow-data:${crypto.randomUUID()}`)
     for (const table of WORKFLOW_REALTIME_TABLES) {
       channel = channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => onRealtime(table))
     }

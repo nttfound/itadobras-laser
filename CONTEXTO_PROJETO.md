@@ -157,5 +157,5 @@ npm install · npm run dev · npm run start · npm test · npm run dist (instala
 - Banco: migration `20261222000005_integridade.sql` (ainda NÃO aplicada). `save_item/save_city/save_client`: sem versão = somente criar (não é mais upsert; a migração de dados da etapa 6 deve considerar isso); com versão = somente editar.
 
 ## Imagens (substitui o que foi dito acima sobre `server/`, `cloud.json` e `VCM_IMAGE_API_*`)
-App → Edge Function `images` (chave do aplicativo, sem segundo login) → Cloudinary. Sem banco e sem exclusão de arquivos.
-Build: `scripts/build-config.mjs` lê `VITE_SUPABASE_URL` e `VCM_APP_TOKEN`. A manutenção não apaga imagens.
+App → Edge Function `images` (JWT da sessão Supabase) → Cloudinary. Metadados usam a tabela `item_images`; a manutenção remove órfãs.
+Build: `scripts/build-config.mjs` lê somente `VITE_SUPABASE_URL` para o endpoint de imagens. A manutenção não apaga imagens.

@@ -24,7 +24,9 @@ export function useAttachments(userId: string, onRead: () => void) {
     if (!supabase) return
     const db = supabase
     void refresh()
-    const channel = db.channel('attachments-list').on('postgres_changes', { event: '*', schema: 'public', table: 'attachments' }, () => { void refresh() }).subscribe((status) => {
+    // Supabase reuses an existing topic until async removeChannel finishes. A per-effect topic
+    // prevents a remount from receiving the previous joined channel and adding listeners to it.
+    const channel = db.channel(`attachments-list:${crypto.randomUUID()}`).on('postgres_changes', { event: '*', schema: 'public', table: 'attachments' }, () => { void refresh() }).subscribe((status) => {
       if (status === 'SUBSCRIBED') void refresh() // recarrega o snapshot depois de reconectar
     })
     const tick = window.setInterval(() => setNow(Date.now()), 5000)

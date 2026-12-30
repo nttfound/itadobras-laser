@@ -21,19 +21,19 @@ Esta alteração não conectou nem modificou o projeto remoto. Para colocar a ve
 
    Elas criam o esquema/RLS, as RPCs usadas pelo cliente, o bucket `attachments` e habilitam Realtime. Não há migração automática de dados locais; o app começa com as tabelas existentes no servidor e não cria registros fictícios.
 
-3. Configure secrets somente no Supabase. `VCM_SECRET_KEY` (ou `SUPABASE_SERVICE_ROLE_KEY`), `VCM_PUBLISHABLE_KEY`, `CLOUDINARY_URL`, `VCM_APP_TOKEN` e `CRON_SECRET` nunca devem ser copiados para o código do cliente. Publique as funções, após revisar o diff:
+3. Configure secrets somente no Supabase. `VCM_SECRET_KEY` (ou `SUPABASE_SERVICE_ROLE_KEY`), `VCM_PUBLISHABLE_KEY`, `CLOUDINARY_URL` e `CRON_SECRET` nunca devem ser copiados para o código do cliente. Publique as funções, após revisar o diff:
 
    ```powershell
    npx supabase functions deploy admin-users images maintenance --no-verify-jwt
    ```
 
-   `admin-users` valida a sessão e o papel administrativo no código; `images` valida a sessão, a permissão de envio e o token do aplicativo; `maintenance` valida `CRON_SECRET`.
+   `admin-users` valida a sessão e o papel administrativo no código; `images` valida a sessão e a permissão de envio; `maintenance` valida `CRON_SECRET`.
 
 4. Configure Auth para não aceitar cadastro público e desative confirmação de e-mail para as contas internas `usuario@vcm.internal`. Crie o administrador principal uma vez usando `scripts/bootstrap-admin.mjs`, com `VCM_SECRET_KEY` e `ADMIN_PASSWORD` somente no terminal. Nunca embuta essas variáveis no instalador.
 
 5. Configure `pg_cron`, `pg_net` e `supabase_vault`, e execute `supabase/schedule.sql` no SQL Editor para expirar anexos e limpar mensagens antigas. O job de manutenção apaga anexos expirados do Storage; não apaga imagens do Cloudinary.
 
-6. No `.env` local do build, configure somente os valores públicos `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` e o token do aplicativo `VCM_APP_TOKEN`. Depois gere o instalador:
+6. No `.env` local do build, configure somente os valores públicos `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY`. Depois gere o instalador:
 
    ```powershell
    npm run dist
